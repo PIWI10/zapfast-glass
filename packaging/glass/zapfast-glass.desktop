@@ -1,0 +1,18 @@
+[Desktop Entry]
+Type=Application
+Name=ZapFast Glass
+GenericName=WhatsApp Client
+Comment=ZapFast, the native WhatsApp client, with a dark glass interface
+Exec=zapfast-glass %U
+Icon=zapfast-glass
+Terminal=false
+Categories=Network;InstantMessaging;Chat;
+Keywords=whatsapp;chat;messaging;zapfast;glass;
+StartupWMClass=zapfast
+MimeType=x-scheme-handler/whatsapp;x-scheme-handler/wa;
+SingleMainWindow=true
+Actions=quit;
+
+[Desktop Action quit]
+Name=Quit ZapFast Glass
+Exec=zapfast-glass quit

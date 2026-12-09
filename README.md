@@ -1,3 +1,121 @@
+<!-- vitrine:debut -->
+<p align="center">
+  <img src="docs/vitrine/logo.png" width="200" alt="ZapFast Glass logo">
+</p>
+
+<h1 align="center">ZapFast Glass: native WhatsApp, in dark glass</h1>
+
+<p align="center"><b>The native WhatsApp client ZapFast, redrawn as neutral dark glass.</b></p>
+
+<p align="center">
+  An unofficial MIT fork of <a href="https://github.com/crmne/zapfast">ZapFast</a>: floating glass cards, graphite bubbles, the same app underneath.<br>
+  The interface patch is a single commit over the upstream release. Linux x86_64 builds, installed with one command.
+</p>
+
+<p align="center">
+  <img src="docs/vitrine/badge-1.png" height="24" alt="Rust: egui">
+  <img src="docs/vitrine/badge-2.png" height="24" alt="fork of: crmne/zapfast">
+  <img src="docs/vitrine/badge-3.png" height="24" alt="Linux: x86_64 release">
+  <img src="docs/vitrine/badge-4.png" height="24" alt="licence: MIT">
+</p>
+
+<p align="center">
+  <a href="#install-zapfast-glass"><img src="docs/vitrine/bouton-1.png" height="36" alt="Install"></a>
+  <a href="#what-glass-changes"><img src="docs/vitrine/bouton-2.png" height="36" alt="What Glass changes"></a>
+</p>
+<!-- vitrine:fin -->
+
+<!-- glass:debut -->
+> [!NOTE]
+> **ZapFast Glass is an unofficial fork of [ZapFast](https://github.com/crmne/zapfast)**, the native WhatsApp client by Carmine Paolino. It changes how the app looks and nothing else. For the app itself (features, guides), go to the original project; its README follows this note. **Report problems with this build [here](https://github.com/PIWI10/zapfast-glass/issues)**, and to ZapFast only once you have reproduced them on an official build.
+>
+> 🇫🇷 [Version française](README.fr.md)
+
+## What Glass changes
+
+ZapFast already has glass of its own: its Messages bubble style frosts the chat header with a real blur and, on macOS, Windows and Hyprland, lets the desktop show through the window. A JSON theme can also give the window a see-through colour. Those are palettes and materials: a theme is 21 colours, and the layout stays the same.
+
+Glass redraws the layout itself, for dark palettes that use WhatsApp's bubbles, so it lives in the code (`src/ui/chrome.rs`, `src/theme.rs`):
+
+- **Floating glass cards.** The rail, the chat list, the chat header, the composer and the side panes are translucent cards with a sheen and a hairline rim, laid over a painted graphite backdrop with a few faint halos. The window stays opaque and nothing is blurred: the frosted look is built from layers, so it is the same on every compositor and GPU.
+- **Neutral graphite bubbles.** Your messages are a slate gradient (`#2b2f36`), the others white glass. Each end of the gradient is darkened until the text reads at 4.6:1 or better, a little over WCAG AA.
+- **Rounder, quieter controls.** Fields, menus and dialogs are white tints over the card beneath them, with larger radii and more room inside the bubbles.
+- **No hue of its own.** Glass applies to every dark palette that uses WhatsApp's bubbles, and stays neutral grey whatever the palette's accent. Light palettes and the Messages bubble style keep ZapFast's own look.
+
+Everything else is ZapFast: the same protocol code, encrypted archive, settings, shortcuts and languages. The interface patch is **one commit** over the upstream release (15 source files, about 1,500 lines), with tests of its own, so upstream's suite keeps guarding the stock look. The fork's other commits only add its own files: screenshots, installer, release workflow and this note.
+
+![ZapFast Glass showing a conversation](docs/glass/glass.png)
+
+| Settings | Contact info | Communities |
+|---|---|---|
+| ![Settings on glass](docs/glass/settings.png) | ![Contact info on glass](docs/glass/info.png) | ![A community on glass](docs/glass/communities.png) |
+
+The screenshots show the demo mode's sample chats, not real conversations.
+
+## Install ZapFast Glass
+
+**Linux, x86_64, one command** (glibc 2.36 or newer: Debian 12, Ubuntu 22.10, Fedora 37, Arch):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/PIWI10/zapfast-glass/glass/packaging/glass/install.sh | bash
+```
+
+It downloads the latest [release](https://github.com/PIWI10/zapfast-glass/releases), checks its SHA-256, and installs for your user only, without root: the binary as `~/.local/bin/zapfast-glass`, an icon, and a **ZapFast Glass** entry in your application launcher. You can also download the archive yourself, unpack it and run `./install.sh`.
+
+**From source** (any Linux, and the way to build for another architecture):
+
+```sh
+# Arch Linux
+sudo pacman -S --needed rust alsa-lib pipewire clang libxkbcommon wayland cmake perl
+# Debian 13, Ubuntu 24.04 or newer (with Rust from https://rustup.rs)
+sudo apt install build-essential cmake perl clang libclang-dev libasound2-dev libpipewire-0.3-dev libxkbcommon-dev libwayland-dev libgl1-mesa-dev
+
+git clone https://github.com/PIWI10/zapfast-glass
+cd zapfast-glass
+packaging/glass/install.sh        # builds with cargo, then installs as above
+```
+
+Then open **ZapFast Glass** and link your phone as described [below](#link-your-phone). To look first without a WhatsApp account, run the demo: `cargo run --features demo -- --demo`.
+
+`packaging/glass/install.sh --uninstall` removes the binary, the icon and the launcher entry. Your chats and settings stay.
+
+### Good to know
+
+- **One account, two apps.** Glass installs beside the official ZapFast and uses the same account, chats and settings (`~/.config/zapfast`, `~/.local/state/zapfast`). You can switch between them without linking again, but **never run the two at once**: quit one (`zapfast quit` or `zapfast-glass quit`) before opening the other.
+- **Updates are manual.** ZapFast's in-app updater only replaces official portable downloads (it looks for `zapfast-portable.txt` beside the executable), so it never overwrites a Glass install. Run the install command again when a new `glass-*` release appears.
+- **GIF search needs your own GIPHY key**, as in any build made without upstream's key.
+- Glass is always drawn in the bundled Inter typeface, which its spacing is tuned for, so Settings offers no font choice.
+- Only Linux is tested and released. The patch touches shared interface code only, so macOS and Windows are untried rather than excluded.
+
+## Following ZapFast
+
+| Branch or tag | Based on |
+|---|---|
+| `glass` (default) | ZapFast **v0.22.0**, the latest published release |
+| `glass-<version>` tags | the release builds of this fork (`glass-0.21.3` is the previous one) |
+
+Moving to a new upstream release is one rebase, because only one commit touches ZapFast's code:
+
+```sh
+git remote add upstream https://github.com/crmne/zapfast   # once
+git fetch upstream --tags
+git rebase --onto vX.Y.Z vA.B.C glass                       # from the old release to the new one
+cargo test --locked --all-features --lib                    # upstream's suite plus the glass tests
+```
+
+The move from 0.21.3 to 0.22.0, a release that added the Communities and Updates pages and redrew the controls, left conflicts in seven source files, a few lines each. The new pages took the glass look without a change.
+
+## Credits and licence
+
+ZapFast is © Carmine Paolino and its contributors, under the [MIT licence](LICENSE). The Glass changes are © 2026 PIWI10 and released under the same licence. Third-party notices are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
+This fork is not affiliated with ZapFast's maintainer, WhatsApp or Meta. WhatsApp is a trademark of its owner. The same [account risk](https://zapfast.rocks/what-is-zapfast/#account-safety) applies as with ZapFast.
+
+The original README follows.
+<!-- glass:fin -->
+
+---
+
 <p align="center">
   <img src="docs/assets/images/logo.svg" alt="ZapFast logo" width="88" height="88">
 </p>
@@ -147,3 +265,13 @@ Licensed under the [MIT License](LICENSE).
     <img alt="ZapFast GitHub stars over time" src="https://api.star-history.com/chart?repos=crmne/zapfast&amp;type=date">
   </picture>
 </a>
+
+<!-- vitrine:famille:debut -->
+---
+
+<p align="center"><sub>
+  <b>Rust apps</b>, from the same family:<br>
+  <a href="https://github.com/PIWI10/marches-rs">marches-rs</a> ·
+  <a href="https://github.com/PIWI10/webapps-rs">webapps-rs</a>
+</sub></p>
+<!-- vitrine:famille:fin -->
