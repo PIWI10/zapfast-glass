@@ -107,7 +107,8 @@ pub fn chip_row(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
         });
     });
     let hidden = row.content_size.x - row.state.clamped_offset().x - row.inner_rect.width();
-    if hidden > 0.5 {
+    // A glass list would show the fade as a band; the chips are only cut.
+    if hidden > 0.5 && !palette.glassy() {
         widgets::fade_right(ui, row.inner_rect, super::chats::CHIP_FADE, palette.panel);
     }
     ui.ctx()

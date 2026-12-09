@@ -2334,11 +2334,21 @@ impl App {
         if self.palette.vibrant() {
             color = self.palette.vibrant_chat(color);
         }
+        if self.palette.glassy() {
+            // The glass backdrop is the conversation's background: the
+            // theme's colour leaves it bare, a chosen one only tints it.
+            color = if color == self.palette.chat || color == self.palette.window {
+                egui::Color32::TRANSPARENT
+            } else {
+                color.gamma_multiply(0.35)
+            };
+        }
         crate::wallpaper::Look {
             color,
             // Messages draws its conversations on a plain background.
             doodles: self.settings.show_wallpaper
                 && self.palette.bubbles != crate::theme::BubbleStyle::Messages,
+            ink: if self.palette.glassy() { 0.4 } else { 1.0 },
             image: self
                 .account()
                 .settings
@@ -7912,6 +7922,8 @@ impl App {
                 Palette::light()
             }
         });
+        // WhatsApp Glass reads a dark palette's bubbles as its glass shows them.
+        let palette = palette.glass_tuned();
         if crate::theme::apply_text_rendering_change(ctx) {
             self.applied_dark = None;
         }

@@ -230,6 +230,74 @@ impl Palette {
         self.bubbles == BubbleStyle::Messages
     }
 
+    /// WhatsApp Glass: a dark palette with WhatsApp's bubbles is drawn as
+    /// translucent glass cards over a painted graphite backdrop
+    /// (`ui::chrome`), in neutral greys whatever the accent. The window
+    /// itself stays opaque; the glass is layers of tint over what the window
+    /// paints. Light palettes and the Messages theme keep their own look.
+    pub fn glassy(&self) -> bool {
+        self.dark && self.bubbles == BubbleStyle::WhatsApp && glass_enabled()
+    }
+
+    /// The palette as the glass look reads it: the bubbles' colours become
+    /// what the glass bubbles show on average, so text, ticks and the boxes
+    /// inside a bubble are checked and tinted against what is really behind
+    /// them. Other palettes are returned as they are.
+    pub fn glass_tuned(self) -> Self {
+        if !self.glassy() {
+            return self;
+        }
+        let (top, bottom) = self.glass_bubble_out();
+        Self {
+            bubble_out: top.lerp_to_gamma(bottom, 0.5),
+            // Incoming glass is white over the dark backdrop.
+            bubble_in: self.window.lerp_to_gamma(Color32::WHITE, GLASS_BUBBLE_IN),
+            chat: self.window,
+            ..self
+        }
+    }
+
+    /// The two ends of an outgoing glass bubble's gradient, its top left and
+    /// its bottom right: a dark slate grey, a shade lighter at the top. No
+    /// hue of its own, whatever the palette's accent.
+    pub fn glass_bubble_out(&self) -> (Color32, Color32) {
+        // Each end is deepened further until the text reads on it at 4.5:1.
+        let readable = |mut color: Color32| {
+            for _ in 0..24 {
+                if contrast(self.text, color) >= GLASS_TEXT_CONTRAST {
+                    break;
+                }
+                color = color.lerp_to_gamma(Color32::BLACK, 0.06);
+            }
+            color
+        };
+        let top = readable(GLASS_SLATE.lerp_to_gamma(Color32::WHITE, 0.04));
+        let bottom = readable(GLASS_SLATE.lerp_to_gamma(Color32::BLACK, 0.12));
+        (top, bottom)
+    }
+
+    /// The backdrop's base, top left to bottom right: the window colour,
+    /// lifted a little toward graphite at the top and sunk at the bottom.
+    pub fn glass_base(&self) -> (Color32, Color32) {
+        (
+            self.window.lerp_to_gamma(Color32::WHITE, 0.035),
+            self.window.lerp_to_gamma(Color32::BLACK, 0.35),
+        )
+    }
+
+    /// White at `strength` of the way to opaque: the glass's tint, sheen
+    /// and edges, all white over the dark backdrop.
+    pub fn glass_white(&self, strength: f32) -> Color32 {
+        Color32::from_white_alpha((strength.clamp(0.0, 1.0) * 255.0).round() as u8)
+    }
+
+    /// A card's body: the panel colour, see-through enough that the halos
+    /// behind it tint it, with a breath of white on top.
+    pub fn glass_card(&self, opacity: f32) -> Color32 {
+        let [r, g, b, _] = self.panel.to_srgba_unmultiplied();
+        Color32::from_rgba_unmultiplied(r, g, b, (opacity.clamp(0.0, 1.0) * 255.0).round() as u8)
+    }
+
     /// The chat list's background. Over a window's material it only darkens
     /// it a little; without one, it is the panel's own colour.
     pub fn sidebar(&self) -> Color32 {
@@ -518,6 +586,39 @@ impl fastframe_theme::Palette for Palette {
 /// under the pointer and a selected one.
 pub const TINT_FIELD: f32 = 0.08;
 pub const TINT_HOVER: f32 = 0.06;
+/// Whether WhatsApp Glass draws dark palettes. Always in the app; tests
+/// draw ZapFast's own look unless they ask for glass with
+/// [`glass_for_tests`], so the suite keeps guarding the look light palettes
+/// still use, and glass has tests of its own.
+fn glass_enabled() -> bool {
+    #[cfg(test)]
+    {
+        GLASS_IN_TESTS.with(std::cell::Cell::get)
+    }
+    #[cfg(not(test))]
+    {
+        true
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    static GLASS_IN_TESTS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Turns WhatsApp Glass on or off for the calling test's thread.
+#[cfg(test)]
+pub fn glass_for_tests(on: bool) {
+    GLASS_IN_TESTS.with(|glass| glass.set(on));
+}
+
+/// How much white an incoming glass bubble lays over the backdrop.
+pub const GLASS_BUBBLE_IN: f32 = 0.07;
+/// The least contrast text keeps against either end of our glass bubbles,
+/// a little over WCAG AA's 4.5:1.
+const GLASS_TEXT_CONTRAST: f32 = 4.6;
+/// Our own glass bubbles' dark slate grey.
+pub const GLASS_SLATE: Color32 = Color32::from_rgb(0x2b, 0x2f, 0x36);
 pub const TINT_SELECTED: f32 = 0.12;
 // Messages' balloon colours, as ChatKit's asset catalogue defines them
 // (`/System/iOSSupport/System/Library/PrivateFrameworks/ChatKit.framework/
@@ -705,6 +806,34 @@ pub fn apply(ctx: &egui::Context, palette: &Palette) {
     visuals.widgets.active.weak_bg_fill = palette.surface_active;
     visuals.widgets.open.bg_fill = palette.surface_hover;
     visuals.widgets.open.weak_bg_fill = palette.surface_hover;
+    if palette.glassy() {
+        // Glass: controls are white tints that let the card under them show,
+        // dialogs and menus rounder, with a white hairline for an edge.
+        let tint = |strength: f32| palette.glass_white(strength);
+        visuals.extreme_bg_color = tint(0.05);
+        visuals.widgets.inactive.bg_fill = tint(0.07);
+        visuals.widgets.inactive.weak_bg_fill = tint(0.07);
+        visuals.widgets.hovered.bg_fill = tint(0.11);
+        visuals.widgets.hovered.weak_bg_fill = tint(0.11);
+        visuals.widgets.active.bg_fill = tint(0.15);
+        visuals.widgets.active.weak_bg_fill = tint(0.15);
+        visuals.widgets.open.bg_fill = tint(0.11);
+        visuals.widgets.open.weak_bg_fill = tint(0.11);
+        visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, tint(0.08));
+        visuals.window_stroke = Stroke::new(1.0, tint(0.10));
+        visuals.window_corner_radius = CornerRadius::same(RADIUS + 10);
+        visuals.menu_corner_radius = CornerRadius::same(RADIUS + 4);
+        let corner = CornerRadius::same(RADIUS);
+        for widget in [
+            &mut visuals.widgets.noninteractive,
+            &mut visuals.widgets.inactive,
+            &mut visuals.widgets.hovered,
+            &mut visuals.widgets.active,
+            &mut visuals.widgets.open,
+        ] {
+            widget.corner_radius = corner;
+        }
+    }
     visuals.text_cursor.stroke = Stroke::new(2.0, palette.accent);
     visuals.grid.striped = false;
     visuals.table.striped = false;
@@ -753,6 +882,9 @@ pub fn apply(ctx: &egui::Context, palette: &Palette) {
 /// platform's font (Settings, Appearance, Font).
 static INTER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// Whether the interface is always drawn in Inter, the glass look's face.
+pub const GLASS_TYPEFACE: bool = true;
+
 /// Chooses the interface's typeface and installs it. Call it before
 /// [`install`] with the saved choice, and again when the choice changes.
 pub fn set_font(ctx: &egui::Context, font: crate::settings::FontChoice) {
@@ -771,7 +903,9 @@ pub fn inter_chosen() -> bool {
 /// The typeface the interface is asked to draw with: the setting's, and
 /// always Inter in tests, so layouts do not depend on the machine.
 fn primary_font() -> fastframe_fonts::Primary {
-    if cfg!(test) || INTER.load(std::sync::atomic::Ordering::Acquire) {
+    // WhatsApp Glass is drawn in the bundled Inter on every machine: its
+    // glass, spacing and weights are tuned to it (Settings hides the choice).
+    if GLASS_TYPEFACE || cfg!(test) || INTER.load(std::sync::atomic::Ordering::Acquire) {
         fastframe_fonts::Primary::Inter
     } else {
         fastframe_fonts::Primary::System

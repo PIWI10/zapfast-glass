@@ -387,14 +387,17 @@ fn sections(app: &App) -> Vec<Section> {
         Text::default()
     };
     appearance.row(translated(locale, "Theme"), detail, theme_picker);
-    appearance.row(
-        translated(locale, "Font"),
-        translated(
-            locale,
-            "System is your desktop's interface font. Inter looks the same on every computer.",
-        ),
-        font_picker,
-    );
+    // WhatsApp Glass always draws in Inter, so it offers no choice.
+    if !theme::GLASS_TYPEFACE {
+        appearance.row(
+            translated(locale, "Font"),
+            translated(
+                locale,
+                "System is your desktop's interface font. Inter looks the same on every computer.",
+            ),
+            font_picker,
+        );
+    }
     appearance.row(
         translated(locale, "Wallpaper"),
         Text::default(),
@@ -1652,9 +1655,20 @@ fn section(
     ui.add_space(12.0);
     theme::text(ui, title, theme::bold(18.0), palette.text);
     ui.add_space(8.0);
-    Frame::new()
-        .fill(theme::blend(palette.panel, palette.surface, 0.5))
-        .stroke(Stroke::new(1.0, palette.outline))
+    // On glass a section is a pane of white glass on the page's card.
+    let glassy = palette.glassy();
+    let glass = ui.painter().add(egui::Shape::Noop);
+    let shown = Frame::new()
+        .fill(if glassy {
+            egui::Color32::TRANSPARENT
+        } else {
+            theme::blend(palette.panel, palette.surface, 0.5)
+        })
+        .stroke(if glassy {
+            Stroke::NONE
+        } else {
+            Stroke::new(1.0, palette.outline)
+        })
         .corner_radius(CornerRadius::same(theme::RADIUS + 2))
         // Every row ends with its own gap, so the bottom margin is smaller.
         .inner_margin(Margin {
@@ -1667,6 +1681,18 @@ fn section(
             ui.set_width(ui.available_width());
             add_contents(ui);
         });
+    if glassy {
+        ui.painter().set(
+            glass,
+            super::chrome::field(
+                ui.ctx().pixels_per_point(),
+                palette,
+                shown.response.rect,
+                f32::from(theme::RADIUS + 6),
+                false,
+            ),
+        );
+    }
     ui.add_space(8.0);
 }
 
