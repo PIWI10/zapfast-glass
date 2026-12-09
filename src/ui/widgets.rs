@@ -355,6 +355,16 @@ pub fn paint_avatar(
     picture: Option<&Path>,
 ) {
     let size = rect.width();
+    // On glass, a thin ring of translucent white, clear of the picture.
+    if palette.glassy() && size >= 28.0 {
+        ui.painter().add(super::chrome::avatar_ring(
+            ui.ctx().pixels_per_point(),
+            palette,
+            rect.center(),
+            size / 2.0,
+            0.75,
+        ));
+    }
     let mut painted = false;
     if let Some(picture) = picture {
         let image = file_image(ui, picture)
@@ -929,6 +939,27 @@ pub fn raised<R>(
     // Reserved before the frame paints, so the edge lies under its fill.
     let edge_at = ui.painter().add(egui::Shape::Noop);
     let (fill, radius) = (frame.fill, frame.corner_radius);
+    // On glass the surface floats as a card of its own over the messages.
+    if palette.glassy() {
+        let shown = frame
+            .fill(Color32::TRANSPARENT)
+            .stroke(Stroke::NONE)
+            .shadow(egui::epaint::Shadow::NONE)
+            .show(ui, add);
+        let rect = shown.response.rect;
+        ui.painter().set(
+            edge_at,
+            super::chrome::card(
+                ui.ctx().pixels_per_point(),
+                palette,
+                rect,
+                f32::from(radius.nw.max(radius.ne)),
+                super::chrome::FLOAT_OPACITY,
+                true,
+            ),
+        );
+        return shown;
+    }
     let shown = frame.shadow(palette.bubble_shadow()).show(ui, add);
     ui.painter().set(
         edge_at,
@@ -946,6 +977,16 @@ pub fn raised<R>(
 
 /// Shared popup-menu frame.
 pub fn menu_frame(palette: &Palette) -> egui::Frame {
+    // Glass menus: nearly opaque, so what lies under them stays quiet, with
+    // a white edge and rounder corners.
+    if palette.glassy() {
+        return egui::Frame::new()
+            .fill(palette.overlay.gamma_multiply(0.96))
+            .stroke(Stroke::new(1.0, palette.glass_white(0.09)))
+            .corner_radius(CornerRadius::same(theme::RADIUS + 4))
+            .inner_margin(egui::Margin::same(6))
+            .shadow(palette.float_shadow());
+    }
     egui::Frame::new()
         .fill(palette.overlay)
         .stroke(Stroke::new(1.0, palette.outline))
@@ -1016,13 +1057,23 @@ pub fn search_field(
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     let has_focus = ui.memory(|memory| memory.has_focus(id));
     // Over a vibrant window's material, a tint that lets it show through.
-    let fill = match (palette.vibrant(), has_focus) {
-        (true, false) => palette.tint(theme::TINT_FIELD),
-        (true, true) => palette.tint(theme::TINT_FIELD + theme::TINT_HOVER),
-        (false, true) => palette.surface_hover,
-        (false, false) => palette.surface,
-    };
-    ui.painter().rect_filled(rect, height / 2.0, fill);
+    if palette.glassy() {
+        ui.painter().add(super::chrome::field(
+            ui.ctx().pixels_per_point(),
+            palette,
+            rect,
+            height / 2.0,
+            has_focus,
+        ));
+    } else {
+        let fill = match (palette.vibrant(), has_focus) {
+            (true, false) => palette.tint(theme::TINT_FIELD),
+            (true, true) => palette.tint(theme::TINT_FIELD + theme::TINT_HOVER),
+            (false, true) => palette.surface_hover,
+            (false, false) => palette.surface,
+        };
+        ui.painter().rect_filled(rect, height / 2.0, fill);
+    }
     let icon_rect =
         Rect::from_center_size(pos2(rect.left() + 18.0, rect.center().y), Vec2::splat(16.0));
     Icon::Search
@@ -1238,12 +1289,43 @@ pub fn paint_vertical_gradient(ui: &Ui, rect: Rect, top: Color32, bottom: Color3
 /// The hover or selection behind a chat-list row: a rounded card inset from
 /// the list's edges rather than a full-width band.
 pub fn row_highlight(ui: &Ui, palette: &Palette, rect: Rect, color: Color32) {
+    if palette.glassy() {
+        glass_row(ui, palette, rect, color == palette.surface_active, 1.0);
+        return;
+    }
     highlight_card(ui, palette, rect.shrink2(vec2(8.0, 2.0)), color);
+}
+
+/// A chat-list row's glass pill, inset as `row_highlight`'s card is:
+/// `hover` (0 to 1) of the pointer's tint, and the accent when `selected`.
+pub fn glass_row(ui: &Ui, palette: &Palette, rect: Rect, selected: bool, hover: f32) {
+    if !selected && hover <= 0.0 {
+        return;
+    }
+    ui.painter().add(super::chrome::row_pill(
+        ui.ctx().pixels_per_point(),
+        palette,
+        rect.shrink2(vec2(8.0, 2.0)),
+        super::chrome::ROW_RADIUS,
+        selected,
+        hover,
+    ));
 }
 
 /// The card `row_highlight` paints, over `card` itself: the rail's lit and
 /// hovered plates look as the selected and hovered chat rows do.
 pub fn highlight_card(ui: &Ui, palette: &Palette, card: Rect, color: Color32) {
+    if palette.glassy() {
+        ui.painter().add(super::chrome::row_pill(
+            ui.ctx().pixels_per_point(),
+            palette,
+            card,
+            f32::from(theme::RADIUS + 4),
+            color == palette.surface_active,
+            1.0,
+        ));
+        return;
+    }
     let radius = CornerRadius::same(theme::RADIUS + 2);
     // Over a vibrant window's material, a flat tint: the selected row
     // stronger than the one under the pointer.
@@ -1411,6 +1493,10 @@ const SHADOW_REACH: f32 = 9.0;
 /// under, beneath a hairline in the palette's outline colour. One gradient
 /// quad.
 pub fn paint_shadow_below(ui: &Ui, palette: &Palette, left: f32, right: f32, edge: f32) {
+    // Glass cards carry their own edges.
+    if palette.glassy() {
+        return;
+    }
     ui.painter().rect_filled(
         Rect::from_min_max(pos2(left, edge - 1.0), pos2(right, edge)),
         0.0,
@@ -1426,6 +1512,9 @@ pub fn paint_shadow_below(ui: &Ui, palette: &Palette, left: f32, right: f32, edg
 /// bottom is. A stroke centred on the edge would lose the half the content
 /// beside it paints over, and all but vanish at some display scales.
 pub fn paint_edge_beside(ui: &Ui, palette: &Palette, panel: Rect) {
+    if palette.glassy() {
+        return;
+    }
     ui.painter().rect_filled(
         Rect::from_min_max(
             pos2(panel.right() - 1.0, panel.top()),
@@ -1440,6 +1529,9 @@ pub fn paint_edge_beside(ui: &Ui, palette: &Palette, panel: Rect) {
 /// a panel beside content on a lower level, as the chat list is beside the
 /// conversation. The panel draws its own hairline.
 pub fn paint_shadow_beside(ui: &Ui, palette: &Palette, edge: f32, top: f32, bottom: f32) {
+    if palette.glassy() {
+        return;
+    }
     let rect = Rect::from_min_max(pos2(edge, top), pos2(edge + SHADOW_REACH, bottom));
     ui.painter()
         .add(shadow_mesh(palette, rect, [true, false, false, true]));
@@ -1503,6 +1595,16 @@ pub fn bubble_shape(
     pixels_per_point: f32,
     screen: egui::Rangef,
 ) -> egui::Shape {
+    // Glass: white over the backdrop for theirs, dark slate for ours. Other fills (a picked message's, say) keep the plain bubble.
+    if palette.glassy() && (fill == palette.bubble_out || fill == palette.bubble_in) {
+        return super::chrome::bubble(
+            pixels_per_point,
+            palette,
+            rect,
+            super::chrome::bubble_corners(tail),
+            fill == palette.bubble_out,
+        );
+    }
     if palette.bubbles == theme::BubbleStyle::Messages {
         // Your own balloons run from the palette's colour at the top of the
         // view to a deeper one at its bottom, as ChatKit's dynamic gradient
@@ -1950,6 +2052,22 @@ pub fn chip(ui: &mut Ui, palette: &Palette, label: &str) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
     if ui.is_rect_visible(rect) {
         let radius = CornerRadius::from(rect.height() / 2.0);
+        if palette.glassy() {
+            ui.painter().add(super::chrome::card(
+                ui.ctx().pixels_per_point(),
+                palette,
+                rect,
+                rect.height() / 2.0,
+                super::chrome::FLOAT_OPACITY,
+                false,
+            ));
+            ui.painter().galley(
+                rect.center() - galley.size() / 2.0,
+                galley,
+                palette.secondary,
+            );
+            return response;
+        }
         if palette.vibrant() {
             // Glass over a vibrant conversation, as the header's.
             ui.painter().rect_filled(rect, radius, palette.glass());
@@ -2007,7 +2125,10 @@ pub fn dotted_chip(
     count: usize,
     selected: bool,
 ) -> egui::Response {
-    let color = if selected {
+    let color = if selected && palette.glassy() {
+        // Plain text on the selected chip's white glass.
+        palette.text
+    } else if selected {
         palette.accent
     } else {
         palette.secondary
@@ -2025,11 +2146,20 @@ pub fn dotted_chip(
     theme::focus_outline(ui, response.id, rect, rect.height() / 2.0);
     if ui.is_rect_visible(rect) {
         let radius = rect.height() / 2.0;
-        if selected {
+        if selected && palette.glassy() {
+            ui.painter().add(super::chrome::row_pill(
+                ui.ctx().pixels_per_point(),
+                palette,
+                rect,
+                radius,
+                true,
+                if response.hovered() { 1.0 } else { 0.0 },
+            ));
+        } else if selected {
             ui.painter()
                 .rect_filled(rect, radius, palette.accent.gamma_multiply(0.18));
         } else {
-            let (hover, edge) = if palette.vibrant() {
+            let (hover, edge) = if palette.vibrant() || palette.glassy() {
                 (
                     palette.tint(theme::TINT_HOVER),
                     palette.tint(theme::TINT_SELECTED + theme::TINT_HOVER),

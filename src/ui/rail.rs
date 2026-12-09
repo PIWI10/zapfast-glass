@@ -17,6 +17,16 @@ use super::widgets;
 
 /// Width of the rail, on every platform.
 pub const WIDTH: f32 = 52.0;
+
+/// The rail's width with the glass gap at its left, when the window is
+/// drawn as glass: its card is [`WIDTH`] wide.
+pub fn outer_width(ctx: &egui::Context) -> f32 {
+    if super::chrome::active(ctx) {
+        WIDTH + super::chrome::GAP
+    } else {
+        WIDTH
+    }
+}
 /// Height of one destination at the top: the list header's title and
 /// search field sit level with Chats and Calls.
 const CELL: f32 = 48.0;
@@ -158,11 +168,27 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, hidden: bool) {
     let palette = app.palette;
     // Its own panel id: sharing the list's would hand that resizable panel
     // this narrow width, and it would save it as the list's width.
+    // On glass the rail is a card of its own, a gap from the window's edges.
+    let glassy = palette.glassy();
+    let margin = if glassy {
+        super::chrome::gap(true, false, true, true)
+    } else {
+        Margin::ZERO
+    };
+    let card = glassy.then(|| super::chrome::Slot::reserve(ui));
     let panel = egui::Panel::left("chat-rail")
         .resizable(false)
-        .exact_size(WIDTH)
+        .exact_size(outer_width(ui.ctx()))
         .show_separator_line(false)
-        .frame(Frame::new().fill(palette.rail()).inner_margin(Margin::ZERO));
+        .frame(
+            Frame::new()
+                .fill(if glassy {
+                    egui::Color32::TRANSPARENT
+                } else {
+                    palette.rail()
+                })
+                .inner_margin(margin),
+        );
     let response = panel.show(ui, |ui| {
         // The avatars keep the spacing they always had; the rest is tight.
         let row_gap = ui.spacing().item_spacing.y;
@@ -248,6 +274,10 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, hidden: bool) {
     });
     let rect = response.response.rect;
     ui.ctx().data_mut(|data| data.insert_temp(rect_id(), rect));
+    if let Some(card) = card {
+        card.card(ui, &palette, rect, margin, super::chrome::PANEL_OPACITY);
+        return;
+    }
     // No line between the rail and the list, whose shades tell them apart;
     // beside the conversation the rail ends as the list does.
     if hidden {
@@ -360,7 +390,17 @@ fn destination_button(
     });
     if ui.is_rect_visible(plate) {
         let hovered = response.hovered() || response.has_focus();
-        if lit {
+        if palette.glassy() {
+            let hover = super::chrome::hover(ui.ctx(), response.id, hovered);
+            ui.painter().add(super::chrome::row_pill(
+                ui.ctx().pixels_per_point(),
+                palette,
+                plate,
+                12.0,
+                lit,
+                hover,
+            ));
+        } else if lit {
             widgets::highlight_card(ui, palette, plate, palette.surface_active);
         } else if hovered {
             widgets::highlight_card(ui, palette, plate, palette.surface_hover);

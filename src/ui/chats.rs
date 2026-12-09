@@ -14,6 +14,15 @@ use super::widgets;
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     search_keyboard(app, ui);
     let palette = app.palette;
+    // On glass the list is a card a gap from the rail and the window's top
+    // and bottom; the conversation keeps the gap on its side.
+    let glassy = palette.glassy();
+    let margin = if glassy {
+        super::chrome::gap(true, false, true, true)
+    } else {
+        Margin::ZERO
+    };
+    let card = glassy.then(|| super::chrome::Slot::reserve(ui));
     let panel = egui::Panel::left("chats")
         .resizable(true)
         .default_size(app.settings.sidebar_width)
@@ -21,8 +30,12 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         .show_separator_line(false)
         .frame(
             Frame::new()
-                .fill(palette.sidebar())
-                .inner_margin(Margin::ZERO),
+                .fill(if glassy {
+                    egui::Color32::TRANSPARENT
+                } else {
+                    palette.sidebar()
+                })
+                .inner_margin(margin),
         );
     let response = panel.show(ui, |ui| {
         header(app, ui);
@@ -32,6 +45,16 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     if (width - app.settings.sidebar_width).abs() > 1.0 {
         app.settings.sidebar_width = width;
         app.actions.push(Action::SettingsChanged);
+    }
+    if let Some(card) = card {
+        card.card(
+            ui,
+            &palette,
+            response.response.rect,
+            margin,
+            super::chrome::PANEL_OPACITY,
+        );
+        return;
     }
     // Separate the panel from the conversation, as the header's line does.
     widgets::paint_edge_beside(ui, &palette, response.response.rect);
@@ -43,8 +66,23 @@ pub fn full_show(app: &mut App, ui: &mut egui::Ui) {
     search_keyboard(app, ui);
     let palette = app.palette;
     super::rail::show(app, ui, false);
-    egui::CentralPanel::default()
-        .frame(Frame::new().fill(palette.panel).inner_margin(Margin::ZERO))
+    let glassy = palette.glassy();
+    let margin = if glassy {
+        super::chrome::gap(true, true, true, true)
+    } else {
+        Margin::ZERO
+    };
+    let card = glassy.then(|| super::chrome::Slot::reserve(ui));
+    let shown = egui::CentralPanel::default()
+        .frame(
+            Frame::new()
+                .fill(if glassy {
+                    egui::Color32::TRANSPARENT
+                } else {
+                    palette.panel
+                })
+                .inner_margin(margin),
+        )
         .show(ui, |ui| {
             egui::Panel::top("narrow-chat-header")
                 .show_separator_line(false)
@@ -53,6 +91,15 @@ pub fn full_show(app: &mut App, ui: &mut egui::Ui) {
             super::banner(app, ui);
             body(app, ui);
         });
+    if let Some(card) = card {
+        card.card(
+            ui,
+            &palette,
+            shown.response.rect,
+            margin,
+            super::chrome::PANEL_OPACITY,
+        );
+    }
 }
 
 /// What the list pane holds under its header: the chats, or on the Calls
@@ -670,7 +717,7 @@ fn filter_chips(app: &mut App, ui: &mut egui::Ui) {
     if hidden > 0.5 {
         // A translucent sidebar would show the fade as a band; the chips
         // are only cut there.
-        if !palette.vibrant() {
+        if !palette.vibrant() && !palette.glassy() {
             widgets::fade_right(ui, output.inner_rect, CHIP_FADE, palette.panel);
         }
     }
@@ -1555,7 +1602,11 @@ fn row(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> egui::Response {
         )
     });
     if ui.is_rect_visible(rect) {
-        if selected {
+        if palette.glassy() {
+            // A pill that fades in under the pointer, denser when picked.
+            let hover = super::chrome::hover(ui.ctx(), response.id, response.hovered());
+            widgets::glass_row(ui, &palette, rect, selected, hover);
+        } else if selected {
             widgets::row_highlight(ui, &palette, rect, palette.surface_active);
         } else if response.hovered() {
             widgets::row_highlight(ui, &palette, rect, palette.surface_hover);
@@ -1875,8 +1926,8 @@ pub fn compact_chat_id(chat: &str) -> egui::Id {
 /// Width of the navigation rail, which the chats' avatars fill while the
 /// list is hidden. On macOS the traffic lights reach past it, over the
 /// header beside it.
-pub fn compact_width(_ctx: &egui::Context) -> f32 {
-    super::rail::WIDTH
+pub fn compact_width(ctx: &egui::Context) -> f32 {
+    super::rail::outer_width(ctx)
 }
 
 /// The rail's avatars while the list is hidden: the chats the full list
@@ -1979,7 +2030,7 @@ pub(super) fn compact_list(app: &mut App, ui: &mut egui::Ui) {
     // Avatars cut off at either end fade into the rail, which says the
     // column scrolls on. A translucent rail would show the fade as a band.
     let palette = app.palette;
-    if !palette.vibrant() {
+    if !palette.vibrant() && !palette.glassy() {
         let rect = output.inner_rect;
         let offset = output.state.offset.y;
         if offset > 0.5 {

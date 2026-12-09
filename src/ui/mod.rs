@@ -7,6 +7,7 @@ pub mod call;
 pub mod calls;
 mod chat_export;
 pub mod chats;
+pub mod chrome;
 pub mod conversation;
 pub mod dialogs;
 pub(crate) mod focus;
@@ -42,6 +43,12 @@ use crate::theme::{self, Icon};
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
     let ctx = &ctx;
+    // WhatsApp Glass: the backdrop goes down first, under every panel.
+    let glassy = app.palette.glassy();
+    chrome::set_active(ctx, glassy);
+    if glassy {
+        chrome::backdrop(ui.painter(), &app.palette, ctx.content_rect());
+    }
     track_keyboard_focus(ctx);
     info::release_thumbnails(app, ctx);
     picker::release_gif_animations(app, ctx);
@@ -178,8 +185,17 @@ fn main_view(app: &mut App, ui: &mut egui::Ui, list_only: bool) {
     }
     let search_overlay = pane::show(app, ui);
     let info_overlay = info::show(app, ui);
-    egui::CentralPanel::default()
-        .frame(central_frame(app))
+    // On glass a page that is not a conversation (Settings, the Calls tab's
+    // start) sits on a card of its own; a conversation lies on the backdrop.
+    let glass_page = app.palette.glassy() && !shows_conversation(app);
+    let page_margin = if glass_page {
+        chrome::gap(true, true, true, true)
+    } else {
+        Margin::ZERO
+    };
+    let page_card = glass_page.then(|| chrome::Slot::reserve(ui));
+    let central = egui::CentralPanel::default()
+        .frame(central_frame(app).inner_margin(page_margin))
         .show(ui, |ui| {
             // The top of every page drags the window, beneath its own
             // widgets: the empty pane, Settings, and the Calls tab's start.
@@ -200,6 +216,15 @@ fn main_view(app: &mut App, ui: &mut egui::Ui, list_only: bool) {
                 Page::Wallpaper => settings::wallpaper_show(app, ui),
             }
         });
+    if let Some(card) = page_card {
+        card.card(
+            ui,
+            &app.palette,
+            central.response.rect,
+            page_margin,
+            chrome::PANEL_OPACITY,
+        );
+    }
     if let Some(region) = search_overlay {
         pane::show_overlay(app, ui.ctx(), region);
     }
@@ -317,11 +342,19 @@ pub(crate) fn narrow(ctx: &egui::Context) -> bool {
     ctx.content_rect().width() < NARROW_WIDTH
 }
 
+/// Whether the central area shows a conversation: the Chats tab, or the
+/// Calls tab with the open chat beside its history.
+fn shows_conversation(app: &App) -> bool {
+    app.page == Page::Chats || (app.page == Page::Calls && app.current_chat().is_some())
+}
+
 fn central_background(app: &App) -> egui::Color32 {
     // The Calls tab shows the open chat beside its history, or its own pane.
-    let conversation =
-        app.page == Page::Chats || (app.page == Page::Calls && app.current_chat().is_some());
-    if conversation && app.palette.vibrant() {
+    let conversation = shows_conversation(app);
+    if app.palette.glassy() {
+        // The backdrop shows through, or the page's own card covers it.
+        egui::Color32::TRANSPARENT
+    } else if conversation && app.palette.vibrant() {
         // The conversation paints its own translucent background.
         egui::Color32::TRANSPARENT
     } else if conversation {
@@ -617,12 +650,35 @@ fn banner(app: &mut App, ui: &mut egui::Ui) {
             None,
         ),
     };
-    egui::Panel::top("banner")
+    // On glass the banner is a strip of glass under the header's card.
+    let glassy = palette.glassy();
+    let card_gap = Margin {
+        left: chrome::GAP_MARGIN,
+        right: chrome::GAP_MARGIN,
+        top: 0,
+        bottom: 6,
+    };
+    let padding = if glassy {
+        Margin {
+            left: card_gap.left + 14,
+            right: card_gap.right + 14,
+            top: 6,
+            bottom: card_gap.bottom + 6,
+        }
+    } else {
+        Margin::symmetric(14, 6)
+    };
+    let card = glassy.then(|| chrome::Slot::reserve(ui));
+    let shown = egui::Panel::top("banner")
         .show_separator_line(false)
         .frame(
             Frame::new()
-                .fill(palette.panel)
-                .inner_margin(Margin::symmetric(14, 6)),
+                .fill(if glassy {
+                    egui::Color32::TRANSPARENT
+                } else {
+                    palette.panel
+                })
+                .inner_margin(padding),
         )
         .show(ui, |ui| {
             // Over a page with no header (Settings, or no chat open) the
@@ -667,6 +723,15 @@ fn banner(app: &mut App, ui: &mut egui::Ui) {
                 }
             });
         });
+    if let Some(card) = card {
+        card.card(
+            ui,
+            &palette,
+            shown.response.rect,
+            card_gap,
+            chrome::FLOAT_OPACITY,
+        );
+    }
 }
 
 /// Where the open chat's composer was drawn this frame.
@@ -721,10 +786,20 @@ fn toasts(app: &mut App, ctx: &egui::Context) {
                     }
                 };
                 ui.set_opacity(alpha);
+                // On glass, toasts are nearly opaque glass, as the menus.
+                let (fill, edge, radius) = if palette.glassy() {
+                    (
+                        palette.overlay.gamma_multiply(0.95),
+                        palette.glass_white(0.10),
+                        theme::RADIUS + 6,
+                    )
+                } else {
+                    (palette.overlay, palette.outline, theme::RADIUS)
+                };
                 Frame::new()
-                    .fill(palette.overlay)
-                    .stroke(Stroke::new(1.0, palette.outline))
-                    .corner_radius(CornerRadius::same(theme::RADIUS))
+                    .fill(fill)
+                    .stroke(Stroke::new(1.0, edge))
+                    .corner_radius(CornerRadius::same(radius))
                     .inner_margin(Margin::symmetric(14, 10))
                     .shadow(palette.float_shadow())
                     .show(ui, |ui| {

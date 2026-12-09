@@ -3318,6 +3318,37 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
             "light" => {
                 app.settings.theme = ThemeChoice::Light;
             }
+            // WhatsApp Glass with a neutral graphite palette: the one of the
+            // desktop it was made for.
+            "glass-graphite" => {
+                use egui::Color32;
+                let mut palette = crate::theme::Palette::dark();
+                palette.window = Color32::from_rgb(0x0d, 0x0e, 0x10);
+                palette.panel = Color32::from_rgb(0x14, 0x15, 0x18);
+                palette.surface = Color32::from_rgb(0x1b, 0x1d, 0x21);
+                palette.surface_hover = Color32::from_rgb(0x23, 0x25, 0x2a);
+                palette.surface_active = Color32::from_rgb(0x2c, 0x2f, 0x35);
+                palette.outline = Color32::from_rgb(0x33, 0x36, 0x3c);
+                palette.text = Color32::from_rgb(0xec, 0xee, 0xf1);
+                palette.secondary = Color32::from_rgb(0xa3, 0xa7, 0xae);
+                palette.dim = Color32::from_rgb(0x74, 0x78, 0x7f);
+                palette.accent = Color32::from_rgb(0xd4, 0xd7, 0xdc);
+                palette.accent_hover = Color32::from_rgb(0xe8, 0xea, 0xed);
+                palette.on_accent = Color32::from_rgb(0x11, 0x12, 0x14);
+                palette.danger = Color32::from_rgb(0xf8, 0x71, 0x71);
+                palette.warning = Color32::from_rgb(0xfb, 0xbf, 0x24);
+                palette.overlay = Color32::from_rgb(0x14, 0x15, 0x18);
+                palette.chat = Color32::from_rgb(0x0f, 0x10, 0x13);
+                palette.bubble_in = Color32::from_rgb(0x1d, 0x1f, 0x23);
+                palette.bubble_out = Color32::from_rgb(0x2b, 0x2f, 0x36);
+                palette.link = Color32::from_rgb(0x9c, 0xc2, 0xff);
+                palette.read = Color32::from_rgb(0x60, 0xa5, 0xfa);
+                app.settings.custom_theme = Some("Glass.json".into());
+                app.settings.custom_theme_cache = Some(crate::theme::CustomTheme {
+                    filename: "Glass.json".into(),
+                    palette,
+                });
+            }
             "messages" => {
                 app.settings.theme = ThemeChoice::Messages;
             }
@@ -26267,5 +26298,288 @@ mod rail_tests {
         assert_eq!(app.page, Page::Calls);
         assert!(app.open_chat.is_none());
         assert!(rail_rect(&ctx).is_some() && list_header(&ctx).is_some());
+    }
+}
+
+/// WhatsApp Glass: the cards, the backdrop, the bubbles, and that none of it
+/// reaches the settings file the original app shares.
+#[cfg(test)]
+mod glass_tests {
+    use super::tests::{app, render};
+    use super::*;
+    use crate::theme::{GLASS_BUBBLE_IN, Palette, contrast, glass_for_tests};
+    use crate::ui::chrome;
+    use egui::epaint::{ClippedShape, Shape};
+
+    const SCREEN: egui::Vec2 = egui::vec2(1180.0, 780.0);
+
+    /// A demo app in the graphite glass palette, laid out with glass on.
+    fn glass_app(page: &str) -> (App, egui::Context) {
+        glass_for_tests(true);
+        let mut app = app();
+        apply_flags(&mut app, Some(page));
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        render(&mut app, &ctx);
+        (app, ctx)
+    }
+
+    /// One more frame's shapes, flattened, in paint order.
+    fn shapes(app: &mut App, ctx: &egui::Context) -> Vec<Shape> {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
+                ..Default::default()
+            },
+            |ui| {
+                let ctx = ui.ctx().clone();
+                app.background_frame(&ctx);
+                app.frame_ui(ui);
+            },
+        );
+        output.textures_delta.clear();
+        fn flatten(shape: Shape, into: &mut Vec<Shape>) {
+            match shape {
+                Shape::Vec(shapes) => shapes.into_iter().for_each(|shape| flatten(shape, into)),
+                shape => into.push(shape),
+            }
+        }
+        let mut flat = Vec::new();
+        for ClippedShape { shape, .. } in output.shapes {
+            flatten(shape, &mut flat);
+        }
+        flat
+    }
+
+    fn rect(ctx: &egui::Context, id: egui::Id) -> Option<egui::Rect> {
+        ctx.data(|data| data.get_temp::<egui::Rect>(id))
+    }
+
+    /// The rail and the header float a gap from the window's edges and from
+    /// each other, and the window is marked as glass for code without the
+    /// palette.
+    #[test]
+    fn the_cards_float_a_gap_from_the_edges() {
+        let (app, ctx) = glass_app("chat,glass-graphite");
+        assert!(app.palette.glassy());
+        assert!(chrome::active(&ctx));
+        let rail = rect(&ctx, crate::ui::rail::rect_id()).expect("the rail was drawn");
+        assert_eq!(rail.left(), 0.0);
+        assert_eq!(rail.width(), crate::ui::rail::WIDTH + chrome::GAP);
+        let header =
+            rect(&ctx, crate::ui::conversation::header_rect_id()).expect("the header was drawn");
+        assert_eq!(header.top(), 0.0);
+        let row =
+            rect(&ctx, crate::ui::conversation::header_row_id()).expect("the header row was drawn");
+        assert!(
+            row.top() >= chrome::GAP + 8.0 - 0.5,
+            "the header's card starts a gap down: {row:?}"
+        );
+        assert!(
+            SCREEN.x - row.right() >= chrome::GAP + 14.0 - 0.5,
+            "the header's card ends a gap from the right: {row:?}"
+        );
+    }
+
+    /// The backdrop is the first thing drawn, over the whole window, and the
+    /// open conversation paints no opaque wallpaper over it.
+    #[test]
+    fn the_backdrop_shows_under_the_conversation() {
+        let (mut app, ctx) = glass_app("chat,glass-graphite");
+        let drawn = shapes(&mut app, &ctx);
+        match drawn.first() {
+            Some(Shape::Mesh(mesh)) => assert_eq!(
+                mesh.calc_bounds(),
+                egui::Rect::from_min_size(egui::Pos2::ZERO, SCREEN),
+                "the backdrop's base covers the window"
+            ),
+            other => panic!("the backdrop comes first, not {other:?}"),
+        }
+        let opaque_wallpaper = drawn.iter().any(|shape| {
+            matches!(shape, Shape::Rect(rect)
+                if rect.fill.a() == 255 && rect.rect.width() > 600.0 && rect.rect.height() > 600.0)
+        });
+        assert!(!opaque_wallpaper, "nothing opaque covers the backdrop");
+    }
+
+    /// Our bubbles are a slate gradient, theirs white glass; another fill (a
+    /// picked message's, say) keeps the plain bubble.
+    #[test]
+    fn bubbles_are_glass() {
+        glass_for_tests(true);
+        let palette = Palette::dark().glass_tuned();
+        let rect = egui::Rect::from_min_size(egui::pos2(10.0, 10.0), egui::vec2(200.0, 60.0));
+        let screen = egui::Rangef::new(0.0, 800.0);
+        let flat = |shape: Shape| -> Vec<Shape> {
+            let mut out = Vec::new();
+            fn walk(shape: Shape, out: &mut Vec<Shape>) {
+                match shape {
+                    Shape::Vec(shapes) => shapes.into_iter().for_each(|shape| walk(shape, out)),
+                    shape => out.push(shape),
+                }
+            }
+            walk(shape, &mut out);
+            out
+        };
+        let own = flat(crate::ui::widgets::bubble_shape(
+            &palette,
+            rect,
+            palette.bubble_out,
+            Some(crate::ui::widgets::Side::Right),
+            1.0,
+            screen,
+        ));
+        let gradient = own.iter().any(|shape| match shape {
+            Shape::Mesh(mesh) => {
+                let mut colours: Vec<_> = mesh.vertices.iter().map(|v| v.color).collect();
+                colours.sort_by_key(|color| color.to_array());
+                colours.dedup();
+                colours.len() > 8
+            }
+            _ => false,
+        });
+        assert!(gradient, "our bubble is a gradient");
+        let theirs = flat(crate::ui::widgets::bubble_shape(
+            &palette,
+            rect,
+            palette.bubble_in,
+            None,
+            1.0,
+            screen,
+        ));
+        assert!(theirs.iter().any(|shape| matches!(shape, Shape::Rect(r)
+            if r.fill == palette.glass_white(GLASS_BUBBLE_IN))));
+        let other = flat(crate::ui::widgets::bubble_shape(
+            &palette,
+            rect,
+            palette.surface,
+            None,
+            1.0,
+            screen,
+        ));
+        assert!(other.iter().any(|shape| matches!(shape, Shape::Rect(r)
+            if r.fill == palette.surface)));
+    }
+
+    /// Text on our slate bubbles reads at 4.5:1 at both ends of their shade,
+    /// in the default dark palette and the graphite one.
+    #[test]
+    fn text_reads_on_our_gradient() {
+        glass_for_tests(true);
+        let mut graphite = app();
+        apply_flags(&mut graphite, Some("glass-graphite"));
+        let graphite = graphite.settings.cached_palette().unwrap();
+        for palette in [Palette::dark(), graphite] {
+            let (start, end) = palette.glass_bubble_out();
+            for end in [start, end] {
+                let ratio = contrast(palette.text, end);
+                assert!(ratio >= 4.5, "{ratio} against {end:?}");
+            }
+        }
+    }
+
+    /// Light palettes and the Messages theme keep their own look.
+    #[test]
+    fn only_dark_whatsapp_palettes_turn_to_glass() {
+        glass_for_tests(true);
+        for palette in [
+            Palette::light(),
+            Palette::messages(),
+            Palette::messages_light(),
+        ] {
+            assert!(!palette.glassy());
+            assert_eq!(palette.glass_tuned(), palette);
+        }
+        assert!(Palette::dark().glassy());
+        glass_for_tests(false);
+        assert!(!Palette::dark().glassy(), "tests draw ZapFast's look");
+    }
+
+    /// The glass reads the palette differently, but the settings keep the
+    /// theme file's own colours, as the original app writes them.
+    #[test]
+    fn glass_never_reaches_the_settings() {
+        let (app, _ctx) = glass_app("chat,glass-graphite");
+        let cached = app.settings.custom_theme_cache.as_ref().unwrap().palette;
+        assert_ne!(app.palette, cached, "the glass tunes the bubbles");
+        assert_eq!(app.palette.accent, cached.accent);
+        assert_eq!(cached.bubble_out, egui::Color32::from_rgb(0x2b, 0x2f, 0x36));
+        let saved = serde_json::to_value(&app.settings).unwrap();
+        let back: crate::settings::Settings = serde_json::from_value(saved).unwrap();
+        assert_eq!(
+            back.custom_theme_cache.unwrap().palette,
+            cached,
+            "the settings round-trip the theme file's colours"
+        );
+    }
+
+    /// The glass is neutral: whatever the accent, the backdrop's halos, the
+    /// selected pill and the avatar ring are grey or white, and our bubbles
+    /// the same slate.
+    #[test]
+    fn glass_takes_no_hue_from_the_accent() {
+        glass_for_tests(true);
+        let neutral = |shape: Shape| -> bool {
+            let mut flat = Vec::new();
+            fn walk(shape: Shape, out: &mut Vec<Shape>) {
+                match shape {
+                    Shape::Vec(shapes) => shapes.into_iter().for_each(|shape| walk(shape, out)),
+                    shape => out.push(shape),
+                }
+            }
+            walk(shape, &mut flat);
+            flat.iter().all(|shape| match shape {
+                Shape::Mesh(mesh) => mesh
+                    .vertices
+                    .iter()
+                    .all(|v| v.color.r() == v.color.g() && v.color.g() == v.color.b()),
+                Shape::Rect(rect) => {
+                    let c = rect.fill;
+                    c.r() == c.g() && c.g() == c.b()
+                }
+                _ => true,
+            })
+        };
+        let mut loud = Palette::dark();
+        loud.accent = egui::Color32::from_rgb(0xb1, 0x4d, 0xff);
+        loud.read = egui::Color32::from_rgb(0x00, 0x40, 0xff);
+        let rect = egui::Rect::from_min_size(egui::pos2(10.0, 10.0), egui::vec2(200.0, 60.0));
+        assert!(neutral(chrome::row_pill(1.0, &loud, rect, 14.0, true, 1.0)));
+        assert!(neutral(chrome::row_pill(
+            1.0, &loud, rect, 14.0, false, 1.0
+        )));
+        assert!(neutral(chrome::avatar_ring(
+            1.0,
+            &loud,
+            egui::pos2(50.0, 50.0),
+            24.0,
+            0.75
+        )));
+        assert!(neutral(chrome::field(1.0, &loud, rect, 17.0, true)));
+        assert_eq!(
+            loud.glass_bubble_out(),
+            Palette::dark().glass_bubble_out(),
+            "our bubbles do not follow the accent"
+        );
+        let (top, _) = loud.glass_bubble_out();
+        assert!(
+            top.b() >= top.r() && top.b() - top.r() < 16,
+            "slate, not a hue: {top:?}"
+        );
+    }
+
+    /// A gradient keeps the anti-aliased edge the tessellator feathers.
+    #[test]
+    fn gradients_keep_their_feathered_edge() {
+        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(100.0, 40.0));
+        let shape = chrome::gradient_fill(1.0, rect, egui::CornerRadius::same(12), |_| {
+            egui::Color32::from_rgb(200, 100, 50)
+        });
+        let Shape::Mesh(mesh) = shape else {
+            panic!("a gradient is a mesh");
+        };
+        let clear = mesh.vertices.iter().filter(|v| v.color.a() == 0).count();
+        let solid = mesh.vertices.iter().filter(|v| v.color.a() == 255).count();
+        assert!(clear > 0 && solid > 0, "{clear} feathered, {solid} solid");
     }
 }

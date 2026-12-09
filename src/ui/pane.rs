@@ -112,19 +112,40 @@ pub(super) fn docked(
     // is the reader's, so it comes back when the window widens again.
     ui.ctx()
         .data_mut(|data| data.remove::<egui::PanelState>(id));
+    // On glass the pane is a card a gap from the window's right, top and
+    // bottom; the conversation keeps the gap on its side.
+    let glassy = palette.glassy();
+    let margin = if glassy {
+        super::chrome::gap(false, true, true, true)
+    } else {
+        Margin::ZERO
+    };
+    let card = glassy.then(|| super::chrome::Slot::reserve(ui));
     let response = egui::Panel::right(id)
         .resizable(true)
         .default_size(wanted)
         .size_range(min..=max)
         .show_separator_line(false)
-        .frame(Frame::new().fill(palette.panel).inner_margin(Margin::ZERO))
+        .frame(
+            Frame::new()
+                .fill(if glassy {
+                    egui::Color32::TRANSPARENT
+                } else {
+                    palette.panel
+                })
+                .inner_margin(margin),
+        )
         .show(ui, |ui| contents(app, ui));
     let rect = response.response.rect;
-    ui.painter().vline(
-        rect.left(),
-        rect.y_range(),
-        Stroke::new(1.0, palette.outline),
-    );
+    if let Some(card) = card {
+        card.card(ui, &palette, rect, margin, super::chrome::PANEL_OPACITY);
+    } else {
+        ui.painter().vline(
+            rect.left(),
+            rect.y_range(),
+            Stroke::new(1.0, palette.outline),
+        );
+    }
     Docking::Docked {
         width: rect.width(),
         wanted,

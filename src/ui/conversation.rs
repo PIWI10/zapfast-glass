@@ -430,18 +430,38 @@ fn glass(palette: &Palette, rect: Rect, radius: f32) -> egui::Shape {
 fn header(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> Rect {
     let palette = app.palette;
     let title = app.chat_title(chat);
+    // On glass the header floats as a card: a gap from the list, the
+    // window's top and right, and a little room above the messages.
+    let glassy = palette.glassy();
+    let card_gap = Margin {
+        left: super::chrome::GAP_MARGIN,
+        right: super::chrome::GAP_MARGIN,
+        top: super::chrome::GAP_MARGIN,
+        bottom: HEADER_CARD_BELOW,
+    };
+    let padding = if glassy {
+        Margin {
+            left: card_gap.left + 14,
+            right: card_gap.right + 14,
+            top: card_gap.top + 8,
+            bottom: card_gap.bottom + 8,
+        }
+    } else {
+        Margin::symmetric(14, 8)
+    };
+    let card = glassy.then(|| super::chrome::Slot::reserve(ui));
     let rect = egui::Panel::top("chat-header")
         .show_separator_line(false)
         .frame(
             Frame::new()
                 // On a vibrant window the messages scroll on under it,
                 // frosted, with the veil drawn beneath the header instead.
-                .fill(if palette.vibrant() {
+                .fill(if palette.vibrant() || glassy {
                     Color32::TRANSPARENT
                 } else {
                     palette.panel
                 })
-                .inner_margin(Margin::symmetric(14, 8)),
+                .inner_margin(padding),
         )
         .show(ui, |ui| {
             // The chat list, expanded or collapsed, clears the traffic lights.
@@ -979,11 +999,27 @@ fn header(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> Rect {
         })
         .response
         .rect;
+    if let Some(card) = card {
+        card.card(ui, &palette, rect, card_gap, super::chrome::FLOAT_OPACITY);
+    }
     // The info panel beside the chat ends its header where this one ends.
     ui.ctx()
         .data_mut(|data| data.insert_temp(header_rect_id(), rect));
     rect
 }
+
+/// How round a box inside a bubble is (a quote, a link's or a file's card):
+/// `radius`, or rounder inside a glass bubble's rounder corners.
+fn inset_radius(palette: &Palette, radius: u8) -> u8 {
+    if palette.glassy() {
+        radius.max(10)
+    } else {
+        radius
+    }
+}
+
+/// Room between the glass header's card and the messages under it.
+const HEADER_CARD_BELOW: i8 = 6;
 
 /// Where the chat header was last laid out, for the panes beside it.
 pub(crate) fn header_rect_id() -> egui::Id {
@@ -1495,16 +1531,22 @@ fn attachment_review(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> Option<bo
 /// Draws the composer and queues sends with the originating account and selected mentions.
 fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<bool>) {
     let palette = app.palette;
+    // On glass the composer keeps the cards' gap from the window's edges.
+    let edge = if palette.glassy() {
+        super::chrome::GAP_MARGIN
+    } else {
+        8
+    };
     let shown = egui::Panel::bottom("composer")
         .show_separator_line(false)
         .frame(
             Frame::new()
                 .fill(Color32::TRANSPARENT)
                 .inner_margin(Margin {
-                    left: 8,
-                    right: 8,
+                    left: edge,
+                    right: edge,
                     top: 0,
-                    bottom: 8,
+                    bottom: edge,
                 }),
         )
         .show(ui, |ui| {
@@ -5543,6 +5585,14 @@ fn bubble_margin(palette: &Palette, message: &Message, over_picture: bool) -> Ma
         Margin::ZERO
     } else if palette.bubbles == theme::BubbleStyle::Messages {
         MESSAGES_BUBBLE_MARGIN
+    } else if palette.glassy() {
+        // Airier, for the rounder glass.
+        Margin {
+            left: 12,
+            right: 12,
+            top: if over_picture { 6 } else { 7 },
+            bottom: 6,
+        }
     } else {
         Margin {
             left: 10,
@@ -6207,7 +6257,7 @@ fn quote_block(
     });
     let response = Frame::new()
         .fill(colours.fill)
-        .corner_radius(CornerRadius::same(QUOTE_RADIUS))
+        .corner_radius(CornerRadius::same(inset_radius(&palette, QUOTE_RADIUS)))
         .inner_margin(Margin {
             left: QUOTE_BAR as i8 + 7,
             right: 10,
@@ -6550,6 +6600,9 @@ fn bare_picture(palette: &Palette, message: &Message) -> bool {
 fn picture_radius(palette: &Palette, message: &Message) -> f32 {
     if bare_picture(palette, message) {
         f32::from(widgets::MESSAGES_BUBBLE_RADIUS)
+    } else if palette.glassy() {
+        // Inside a glass bubble's rounder corners.
+        11.0
     } else {
         6.0
     }
@@ -9912,7 +9965,7 @@ fn preview_card(
         .map(|bytes| (message.chat.as_str(), message.id.as_str(), bytes));
     let response = Frame::new()
         .fill(palette.window.gamma_multiply(0.35))
-        .corner_radius(CornerRadius::same(6))
+        .corner_radius(CornerRadius::same(inset_radius(&palette, 6)))
         .inner_margin(Margin::same(8))
         .show(ui, |ui| {
             // Include margins in the settled card width.
@@ -11155,7 +11208,7 @@ fn attachment(
     let palette = view.palette;
     let response = Frame::new()
         .fill(palette.window.gamma_multiply(0.35))
-        .corner_radius(CornerRadius::same(8))
+        .corner_radius(CornerRadius::same(inset_radius(&palette, 8)))
         .inner_margin(Margin::symmetric(10, 8))
         .show(ui, |ui| {
             // Include margins in the settled row width.

@@ -205,8 +205,8 @@ fn header(
         ui.add_space(short);
     }
     // A vibrant chat header has no edge (its messages scroll on under it),
-    // so this one draws none either.
-    if !palette.vibrant() {
+    // so this one draws none either, nor does a glass card.
+    if !palette.vibrant() && !palette.glassy() {
         ui.painter().hline(
             ui.max_rect().x_range(),
             bottom,

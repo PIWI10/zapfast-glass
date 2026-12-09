@@ -28,12 +28,20 @@ pub(super) fn card(
     body: impl FnOnce(&mut App, &mut egui::Ui),
 ) {
     let palette = app.palette;
+    let glassy = palette.glassy();
     egui::CentralPanel::default()
-        .frame(Frame::new().fill(palette.window))
+        .frame(Frame::new().fill(if glassy {
+            egui::Color32::TRANSPARENT
+        } else {
+            palette.window
+        }))
         .show(ui, |ui| {
             let rect = ui.max_rect();
-            let top = theme::blend(palette.window, palette.accent, 0.10);
-            super::widgets::paint_vertical_gradient(ui, rect, top, palette.window);
+            // On glass the backdrop is already there, under the card.
+            if !glassy {
+                let top = theme::blend(palette.window, palette.accent, 0.10);
+                super::widgets::paint_vertical_gradient(ui, rect, top, palette.window);
+            }
             let card_width = (460.0_f32.min(rect.width() - 24.0)).max(0.0);
             // Center the card using its previous height. Its content determines
             // the next frame's height.
@@ -50,16 +58,29 @@ pub(super) fn card(
                     .max_rect(card)
                     .layout(Layout::top_down(Align::Center)),
             );
+            let glass_card = glassy.then(|| super::chrome::Slot::reserve(&card_ui));
             let shown = Frame::new()
-                .fill(palette.panel)
-                .stroke(Stroke::new(1.0, palette.outline))
+                .fill(if glassy {
+                    egui::Color32::TRANSPARENT
+                } else {
+                    palette.panel
+                })
+                .stroke(if glassy {
+                    Stroke::NONE
+                } else {
+                    Stroke::new(1.0, palette.outline)
+                })
                 .corner_radius(CornerRadius::same(theme::RADIUS + 8))
                 .inner_margin(Margin::same(32))
-                .shadow(egui::epaint::Shadow {
-                    offset: [0, 16],
-                    blur: 48,
-                    spread: 0,
-                    color: palette.shadow,
+                .shadow(if glassy {
+                    egui::epaint::Shadow::NONE
+                } else {
+                    egui::epaint::Shadow {
+                        offset: [0, 16],
+                        blur: 48,
+                        spread: 0,
+                        color: palette.shadow,
+                    }
                 })
                 .show(&mut card_ui, |ui| {
                     ui.set_width((card_width - 64.0).max(0.0));
@@ -72,6 +93,20 @@ pub(super) fn card(
                     ui.add_space(16.0);
                     body(app, ui);
                 });
+            if let Some(slot) = glass_card {
+                let rect = shown.response.rect;
+                card_ui.painter().set(
+                    slot.index(),
+                    super::chrome::card(
+                        ui.ctx().pixels_per_point(),
+                        &palette,
+                        rect,
+                        f32::from(theme::RADIUS + 14),
+                        super::chrome::FLOAT_OPACITY,
+                        true,
+                    ),
+                );
+            }
             let height = shown.response.rect.height();
             if (height - known_height).abs() > 2.0 {
                 ui.ctx()
