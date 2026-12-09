@@ -1,0 +1,15 @@
+# Findings gitleaks reports in upstream's history (crmne/zapfast), none of them
+# a secret: the public fingerprint of the release signing key, a made-up token
+# in tests and demo data, and a public sticker pack's key in a test URL.
+e855d2c7af203cdb2a7151ca207d984dfb949eff:native-packages.yaml:generic-api-key:269
+e855d2c7af203cdb2a7151ca207d984dfb949eff:native-packages.yaml:generic-api-key:279
+e855d2c7af203cdb2a7151ca207d984dfb949eff:native-packages.yaml:generic-api-key:289
+d257137281cde904c51dd0e5095943b9a042be7c:docs/install:generic-api-key:42
+bea1e3177a51ae2390e260c51178bb3ee6557aba:src/app/calls.rs:generic-api-key:1102
+bea1e3177a51ae2390e260c51178bb3ee6557aba:src/app/calls.rs:generic-api-key:1108
+bea1e3177a51ae2390e260c51178bb3ee6557aba:src/app/calls.rs:generic-api-key:1129
+bea1e3177a51ae2390e260c51178bb3ee6557aba:src/demo.rs:generic-api-key:2632
+e54fb8872e53a33918414aeac265841f3684069e:src/app/calls.rs:generic-api-key:900
+e54fb8872e53a33918414aeac265841f3684069e:src/safety.rs:generic-api-key:145
+8a1106bb6c83b865aab415cbdf6ce6845a232cd8:src/backend/sticker_import.rs:generic-api-key:609
+20f2a62f6c804fa2e74cee16c398fa9701eb1f19:src/backend/sticker_import.rs:generic-api-key:498

@@ -1,0 +1,87 @@
+name: Glass
+
+# The fork's only workflow. It builds ZapFast Glass for x86_64 Linux and, on a
+# `glass-*` tag, publishes the build as a release with the installer beside
+# it. Upstream's own workflows (ci, release, docs, packaging…) are disabled
+# in this repository's settings: they belong to crmne/zapfast.
+
+on:
+  push:
+    tags: ["glass-*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux:
+    name: build (x86_64-unknown-linux-gnu)
+    runs-on: ubuntu-24.04
+    # Debian 12, as upstream's releases: the binary runs on its glibc (2.36)
+    # or newer, so on Debian 12, Ubuntu 22.10, Fedora 37 and later.
+    container: debian:12
+    permissions:
+      contents: write
+    steps:
+      # Before checkout and rustup: the bare image has no curl, git or
+      # certificates. Steps run as root, without sudo.
+      - name: GUI build dependencies
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates curl git build-essential pkg-config \
+            libxkbcommon-dev libwayland-dev libgl1-mesa-dev libasound2-dev \
+            libpipewire-0.3-dev clang libclang-dev cmake perl
+      - uses: actions/checkout@v7
+      - name: Check the tag against Cargo.toml
+        if: startsWith(github.ref, 'refs/tags/glass-')
+        shell: bash
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          case "$GITHUB_REF_NAME" in
+            "glass-$version" | "glass-$version-"*) ;;
+            *) echo "Tag $GITHUB_REF_NAME does not name ZapFast $version." >&2; exit 1 ;;
+          esac
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --locked --release
+      - name: Package
+        shell: bash
+        run: |
+          mkdir -p dist/zapfast-glass
+          install -m755 target/release/zapfast dist/zapfast-glass/zapfast-glass
+          install -m755 packaging/glass/install.sh dist/zapfast-glass/install.sh
+          install -m644 packaging/glass/zapfast-glass.desktop dist/zapfast-glass/zapfast-glass.desktop
+          install -m644 packaging/icons/zapfast.svg dist/zapfast-glass/zapfast-glass.svg
+          install -m644 LICENSE THIRD-PARTY-NOTICES.md dist/zapfast-glass/
+          tar -C dist -czf zapfast-glass-x86_64-linux.tar.gz zapfast-glass
+          sha256sum zapfast-glass-x86_64-linux.tar.gz > zapfast-glass-x86_64-linux.tar.gz.sha256
+          dist/zapfast-glass/zapfast-glass --version
+      - uses: actions/upload-artifact@v7
+        with:
+          name: zapfast-glass-x86_64-linux
+          path: |
+            zapfast-glass-x86_64-linux.tar.gz
+            zapfast-glass-x86_64-linux.tar.gz.sha256
+      - name: Publish the release
+        if: startsWith(github.ref, 'refs/tags/glass-')
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          name: ZapFast Glass ${{ github.ref_name }}
+          body: |
+            ZapFast Glass, built from this tag for x86_64 Linux (glibc 2.36 or newer).
+
+            ```sh
+            curl -fsSL https://raw.githubusercontent.com/PIWI10/zapfast-glass/glass/packaging/glass/install.sh | bash
+            ```
+
+            Or download the archive below, unpack it and run `./install.sh`.
+            It installs `zapfast-glass` beside the official ZapFast, with which it
+            shares the account and chats: never run the two at once.
+
+            An unofficial fork of [ZapFast](https://github.com/crmne/zapfast) by Carmine Paolino, under the same MIT licence.
+          files: |
+            zapfast-glass-x86_64-linux.tar.gz
+            zapfast-glass-x86_64-linux.tar.gz.sha256
