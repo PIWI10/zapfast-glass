@@ -271,7 +271,7 @@ Licensed under the [MIT License](LICENSE).
 
 <p align="center"><sub>
   <b>Rust apps</b>, from the same family:<br>
-  <a href="https://github.com/PIWI10/marches-rs">marches-rs</a> ·
+  <a href="https://github.com/PIWI10/FM-RS">FM-RS</a> ·
   <a href="https://github.com/PIWI10/webapps-rs">webapps-rs</a>
 </sub></p>
 <!-- vitrine:famille:fin -->
